@@ -1,0 +1,116 @@
+name: Costnative Cost Estimate
+description: Post a Terraform pull request's Infracost estimate to Costnative and record its apply, to see planned cost beside actual
+author: Costnative
+branding:
+  icon: dollar-sign
+  color: green
+
+inputs:
+  mode:
+    description: "`submit` on the pull request, or `apply` after `terraform apply`"
+    required: false
+    default: submit
+  api-token:
+    description: Costnative API token that may submit cost estimates, with `savings-findings` also view savings, and with `tag-policy` also view tags, from a secret
+    required: true
+  workspace-id:
+    description: Costnative workspace the estimate belongs to, such as wsp_...
+    required: true
+  infracost-json:
+    description: "Path to Infracost's JSON: `infracost diff --format json` (v0.10) or `infracost diff --json` (v2). Submit mode"
+    required: false
+  terraform-plan-json:
+    description: "Path to `terraform show -json` of the saved plan. Submit mode: each resource's change and ids, optional. Apply mode: the resources created, required"
+    required: false
+  terraform-state-json:
+    description: "Path to `terraform show -json` after the apply, for the ids of created and replaced resources. Apply mode"
+    required: false
+  repository:
+    description: Repository of the pull request
+    required: false
+    default: ${{ github.repository }}
+  pull-request:
+    description: Pull request number; on a push after the merge, pass the merged pull request's
+    required: false
+    default: ${{ github.event.pull_request.number }}
+  commit:
+    description: Commit the estimate was made for
+    required: false
+    default: ${{ github.event.pull_request.head.sha || github.sha }}
+  url:
+    description: Link to the pull request, https only
+    required: false
+    default: ${{ github.event.pull_request.html_url }}
+  infracost-version:
+    description: Infracost version that wrote the JSON, kept with the estimate
+    required: false
+  base-url:
+    description: Costnative API base URL, https only
+    required: false
+    default: https://api.costnative.com
+  comment:
+    description: "`true` to keep one comment on the pull request with the planned monthly change, edited on each push. Needs `pull-requests: write`. Submit mode"
+    required: false
+    default: "false"
+  github-token:
+    description: GitHub token that writes the comment
+    required: false
+    default: ${{ github.token }}
+  fail-above:
+    description: "Fail the job, with exit status 4 and after the summary and the comment are written, when the planned monthly change is above this amount in the estimate's currency, such as 500. Submit mode"
+    required: false
+  savings-findings:
+    description: "`true` to list the open savings findings on the changed resources, in the summary and the comment. The API token also needs View savings, and `terraform-plan-json` is what they match by. Submit mode"
+    required: false
+    default: "false"
+  tag-policy:
+    description: "`warn` lists the new resources that miss a tag the workspace's tag policy requires, in the summary and the comment; `fail` also fails the job, with exit status 5, after both are written. The API token also needs View tags, and `terraform-plan-json` is required. Submit mode"
+    required: false
+    default: "off"
+  account-ids:
+    description: "The accounts, subscriptions or projects the plan deploys to, separated by commas, for the tag policy's rules that name accounts. Submit mode"
+    required: false
+  fail-on-outage:
+    description: "`true` to fail the job when the estimate or the apply cannot be sent to Costnative after four attempts. Without it that is a warning, because the change itself is not at fault. Savings findings and a tag policy that cannot be read stay a warning either way"
+    required: false
+    default: "false"
+
+outputs:
+  cost-estimate-id:
+    description: Id of the cost estimate posted or applied
+    value: ${{ steps.post.outputs.cost-estimate-id }}
+  monthly-change:
+    description: The planned monthly change Costnative computed for the estimate, a decimal such as 560.64 or -120; empty when nothing was posted
+    value: ${{ steps.post.outputs.monthly-change }}
+  tag-policy-misses:
+    description: How many new resources with a cost miss a tag the workspace's tag policy requires; empty when none was checked
+    value: ${{ steps.post.outputs.tag-policy-misses }}
+
+runs:
+  using: composite
+  steps:
+    - name: Post to Costnative
+      id: post
+      shell: bash
+      env:
+        COSTNATIVE_MODE: ${{ inputs.mode }}
+        COSTNATIVE_API_TOKEN: ${{ inputs.api-token }}
+        COSTNATIVE_WORKSPACE_ID: ${{ inputs.workspace-id }}
+        COSTNATIVE_INFRACOST_JSON: ${{ inputs.infracost-json }}
+        COSTNATIVE_TERRAFORM_PLAN_JSON: ${{ inputs.terraform-plan-json }}
+        COSTNATIVE_TERRAFORM_STATE_JSON: ${{ inputs.terraform-state-json }}
+        COSTNATIVE_REPOSITORY: ${{ inputs.repository }}
+        COSTNATIVE_PULL_REQUEST: ${{ inputs.pull-request }}
+        COSTNATIVE_COMMIT: ${{ inputs.commit }}
+        COSTNATIVE_URL: ${{ inputs.url }}
+        COSTNATIVE_INFRACOST_VERSION: ${{ inputs.infracost-version }}
+        COSTNATIVE_BASE_URL: ${{ inputs.base-url }}
+        COSTNATIVE_COMMENT: ${{ inputs.comment }}
+        COSTNATIVE_GITHUB_TOKEN: ${{ inputs.github-token }}
+        COSTNATIVE_FAIL_ABOVE: ${{ inputs.fail-above }}
+        COSTNATIVE_SAVINGS_FINDINGS: ${{ inputs.savings-findings }}
+        COSTNATIVE_TAG_POLICY: ${{ inputs.tag-policy }}
+        COSTNATIVE_ACCOUNT_IDS: ${{ inputs.account-ids }}
+        COSTNATIVE_FAIL_ON_OUTAGE: ${{ inputs.fail-on-outage }}
+        COSTNATIVE_ACTION_REF: ${{ github.action_ref }}
+      run: bash "$GITHUB_ACTION_PATH/post-estimate.sh"
